@@ -203,7 +203,7 @@ Stripe hosts the payment page. Less frontend work.
 
 Both patterns require the **ship-to address before Phase 1**. Do not create the payment first and calculate tax afterward.
 
-Amounts in Stripe requests, response totals, and payment metadata use [Stripe charge minor units](https://docs.stripe.com/currencies#zero-decimal). For example, 5,000 JPY is sent as `5000` and 50 USD as `5000`. The default product requires a matching price currency. If a quantity cannot be represented exactly at an integer unit price, Stripe receives one bundled line and the estimate retains the original quantity.
+Amounts in Stripe requests, response totals, and payment metadata use [Stripe charge minor units](https://docs.stripe.com/currencies#zero-decimal). For example, 5,000 JPY, 50 USD and 5 KWD each use `5000` in their respective currency. The default product requires a matching price currency. If a quantity cannot be represented exactly at an integer unit price, Stripe receives one bundled line and the estimate retains the original quantity.
 
 ### Optional: processing fee pass-through
 

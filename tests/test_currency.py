@@ -14,22 +14,33 @@ from transaction_sync import sync_transaction_from_payment_intent
 
 @pytest.mark.anyio
 @pytest.mark.parametrize("expanded", [True, False])
-async def test_yen_charge_and_sync(
+@pytest.mark.parametrize(
+    ("currency", "subtotal", "tax"),
+    [("jPy", 5000, 300), ("kWd", 5, 0.3)],
+)
+async def test_charge_and_sync(
     payment_request: ResolvedPaymentRequest,
     estimate: models.TransactionEstimateResponse,
     expanded: bool,
+    currency: str,
+    subtotal: float,
+    tax: float,
 ) -> None:
-    payment_request.currency = "jPy"
-    payment_request.line_items[0].amount = 5000
+    payment_request.currency = currency
+    payment_request.line_items[0].amount = subtotal
     estimate = estimate.model_copy(
         update={
-            "currency": "JPY",
-            "total_tax_amount_calculated": "300",
-            "taxable_amount": "5000",
+            "currency": currency.upper(),
+            "total_tax_amount_calculated": str(tax),
+            "taxable_amount": str(subtotal),
         }
     )
     estimate.transaction_items[0] = estimate.transaction_items[0].model_copy(
-        update={"amount": "5000", "tax_amount": "300", "taxable_amount": "5000"}
+        update={
+            "amount": str(subtotal),
+            "tax_amount": str(tax),
+            "taxable_amount": str(subtotal),
+        }
     )
     intent, totals = build_payment_intent_params(payment_request, "est_1", estimate)
     checkout, _ = build_checkout_session_params(
@@ -39,7 +50,7 @@ async def test_yen_charge_and_sync(
         success_url="https://shop.test/ok",
         cancel_url="https://shop.test/cancel",
     )
-    assert intent["currency"] == "jpy"
+    assert intent["currency"] == currency.lower()
     assert totals.subtotal_cents == 5000
     assert totals.tax_cents == 300
     assert intent["amount"] == 5300 + totals.fee_cents
@@ -56,7 +67,7 @@ async def test_yen_charge_and_sync(
     pi = SimpleNamespace(
         id="pi_1",
         created=1700000000,
-        currency="jpy",
+        currency=currency.lower(),
         metadata=intent["metadata"],
         amount_details=intent["amount_details"] if expanded else None,
     )
@@ -64,11 +75,11 @@ async def test_yen_charge_and_sync(
     call = sdk.transactions.create_async.await_args
     assert call is not None
     sale = call.kwargs
-    assert sale["currency"] == models.CurrencyEnum("JPY")
-    assert sale["total_amount"] == 5300
-    assert sale["total_tax_amount_calculated"] == 300
-    assert sale["transaction_items"][0]["amount"] == 5000
-    assert sale["transaction_items"][0]["tax_amount_calculated"] == 300
+    assert sale["currency"] == models.CurrencyEnum(currency.upper())
+    assert sale["total_amount"] == subtotal + tax
+    assert sale["total_tax_amount_calculated"] == tax
+    assert sale["transaction_items"][0]["amount"] == subtotal
+    assert sale["transaction_items"][0]["tax_amount_calculated"] == tax
 
 
 @pytest.mark.anyio
@@ -106,6 +117,11 @@ async def test_default_price_uses_matching_currency(
         ("UGX", 500),
         ("HUF", 500),
         ("TWD", 500),
+        ("BHD", 5000),
+        ("JOD", 5000),
+        ("kwd", 5000),
+        ("OMR", 5000),
+        ("TND", 5000),
     ],
 )
 def test_stripe_charge_precision(code: str, minor: int) -> None:

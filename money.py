@@ -26,8 +26,17 @@ _ZERO_DECIMAL = frozenset(
 )
 
 
+# https://support.stripe.com/questions/which-payments-methods-and-products-are-available-in-the-uae
+_THREE_DECIMAL = frozenset({"BHD", "JOD", "KWD", "OMR", "TND"})
+
+
 def _scale(currency: str) -> int:
-    return 1 if currency.upper() in _ZERO_DECIMAL else 100
+    code = currency.upper()
+    if code in _ZERO_DECIMAL:
+        return 1
+    if code in _THREE_DECIMAL:
+        return 1000
+    return 100
 
 
 def to_minor_units(amount: str | float, currency: str) -> int:
