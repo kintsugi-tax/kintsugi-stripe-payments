@@ -1,6 +1,5 @@
 import json
 from datetime import UTC, datetime
-from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 from uuid import uuid4
 
@@ -125,12 +124,6 @@ def parse_estimate_summary_metadata(metadata: dict[str, Any]) -> dict[str, Any]:
         "taxable_amount": metadata.get("taxable_amount")
         or legacy.get("taxable_amount"),
     }
-
-
-def dollars_to_cents(amount: str | float) -> int:
-    return int(
-        (Decimal(str(amount)) * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
-    )
 
 
 def build_customer(

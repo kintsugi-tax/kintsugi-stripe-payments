@@ -7,6 +7,7 @@ from stripe import StripeClient
 
 from config import settings
 from logger import get_logger
+from money import from_minor_units, to_minor_units
 from tax import parse_estimate_items_metadata, parse_estimate_summary_metadata
 
 log = get_logger(__name__)
@@ -63,8 +64,8 @@ def apply_estimate_item_fields(
     return item
 
 
-def cents_to_dollars(cents: int) -> float:
-    return cents / 100
+def payment_currency(payment_intent) -> str:
+    return str(stripe_value(payment_intent, "currency", "usd")).upper()
 
 
 def build_transaction_item(
@@ -79,6 +80,7 @@ def build_transaction_item(
     tax_cents: int,
     estimate_item: dict | None,
 ) -> dict:
+    currency = payment_currency(payment_intent)
     return apply_estimate_item_fields(
         {
             "organization_id": settings.kintsugi_organization_id,
@@ -87,8 +89,8 @@ def build_transaction_item(
             "external_product_id": external_product_id,
             "product_name": product_name,
             "quantity": quantity,
-            "amount": cents_to_dollars(amount_cents),
-            "tax_amount_calculated": cents_to_dollars(tax_cents),
+            "amount": from_minor_units(amount_cents, currency),
+            "tax_amount_calculated": from_minor_units(tax_cents, currency),
         },
         estimate_item,
     )
@@ -131,6 +133,7 @@ def build_transaction_items_from_metadata(
     metadata: dict,
     transaction_date: datetime,
 ) -> list[dict]:
+    currency = payment_currency(payment_intent)
     estimate_items = estimate_transaction_items(metadata)
     if estimate_items:
         items: list[dict] = []
@@ -140,7 +143,7 @@ def build_transaction_items_from_metadata(
             # tax is None, not missing. Record it as 0 tax, and leave the
             # imported tax unset (see apply_estimate_item_fields). Zero is the
             # fallback because checkout charged no tax on that line (see pricing.py).
-            tax_cents = dollars_to_cents(estimate_item.get("tax_amount") or "0")
+            tax_cents = to_minor_units(estimate_item.get("tax_amount") or "0", currency)
             items.append(
                 build_transaction_item(
                     payment_intent,
@@ -149,7 +152,7 @@ def build_transaction_items_from_metadata(
                     external_product_id=estimate_item.get("external_product_id", ""),
                     product_name=estimate_item.get("product_name"),
                     quantity=estimate_item.get("quantity", 1),
-                    amount_cents=dollars_to_cents(amount),
+                    amount_cents=to_minor_units(amount, currency),
                     tax_cents=tax_cents,
                     estimate_item=estimate_item,
                 )
@@ -187,10 +190,6 @@ def build_transaction_items_from_metadata(
             )
         )
     return items
-
-
-def dollars_to_cents(amount: str | float) -> int:
-    return int(round(float(amount) * 100))
 
 
 def is_processing_fee_line(line_item) -> bool:
@@ -239,7 +238,9 @@ def build_transaction_items(
                 index,
                 external_product_id=product_id or "",
                 product_name=stripe_value(line_item, "product_name"),
-                quantity=quantity,
+                quantity=estimate_item.get("quantity", quantity)
+                if estimate_item
+                else quantity,
                 amount_cents=unit_cost_cents * quantity,
                 tax_cents=tax_cents,
                 estimate_item=estimate_item,
@@ -278,6 +279,7 @@ async def sync_transaction_from_payment_intent(
         )
         return
 
+    currency = payment_currency(payment_intent)
     subtotal_cents = int(metadata.get("subtotal", 0))
     tax_cents = int(metadata.get("tax_amount", 0))
     sale_total_cents = int(metadata.get("total_amount", 0))
@@ -295,7 +297,7 @@ async def sync_transaction_from_payment_intent(
     )
     total_tax_amount_imported = parse_optional_float(
         estimate_snapshot.get("total_tax_amount_calculated")
-    ) or cents_to_dollars(tax_cents)
+    ) or from_minor_units(tax_cents, currency)
     taxable_amount = parse_optional_float(estimate_snapshot.get("taxable_amount"))
     transaction_date = datetime.fromtimestamp(payment_intent.created, tz=UTC)
     shipping = stripe_value(payment_intent, "shipping") or {}
@@ -317,14 +319,12 @@ async def sync_transaction_from_payment_intent(
             ),
             customer=customer,
             type_=models.TransactionTypeEnum.SALE,
-            total_amount=cents_to_dollars(sale_total_cents),
-            total_tax_amount_calculated=cents_to_dollars(tax_cents),
+            total_amount=from_minor_units(sale_total_cents, currency),
+            total_tax_amount_calculated=from_minor_units(tax_cents, currency),
             total_tax_amount_imported=total_tax_amount_imported,
             tax_rate_imported=tax_rate_imported,
-            taxable_amount=taxable_amount or cents_to_dollars(subtotal_cents),
-            currency=models.CurrencyEnum(
-                str(stripe_value(payment_intent, "currency", "usd")).upper()
-            ),
+            taxable_amount=taxable_amount or from_minor_units(subtotal_cents, currency),
+            currency=models.CurrencyEnum(currency),
             source=models.SourceEnum.STRIPE,
             secondary_external_id=estimate_id,
             description=f"Stripe payment {payment_intent.id}",

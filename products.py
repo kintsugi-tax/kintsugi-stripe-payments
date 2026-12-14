@@ -1,12 +1,16 @@
+from fastapi import HTTPException
 from stripe import StripeClient
 
+from money import from_minor_units
 from schemas import LineItem
 
 SUBSCRIPTION_STRIPE_PRODUCT_ID = "prod_UgD3LBtYfUIjrU"
 SUBSCRIPTION_PRODUCT_NAME = "Kintsugi Monthly Subscription"
 
 
-async def get_subscription_line_item(stripe_client: StripeClient) -> LineItem:
+async def get_subscription_line_item(
+    stripe_client: StripeClient, currency: str
+) -> LineItem:
     product = await stripe_client.v1.products.retrieve_async(
         SUBSCRIPTION_STRIPE_PRODUCT_ID
     )
@@ -21,9 +25,14 @@ async def get_subscription_line_item(stripe_client: StripeClient) -> LineItem:
     if price.unit_amount is None:
         raise ValueError(f"Stripe price {price_id} has no unit_amount")
 
+    if price.currency.lower() != currency.lower():
+        raise HTTPException(
+            status_code=422, detail="Currency must match the default Stripe price"
+        )
+
     return LineItem(
         external_product_id=product.id,
         product_name=product.name or SUBSCRIPTION_PRODUCT_NAME,
-        amount=price.unit_amount / 100,
+        amount=from_minor_units(price.unit_amount, price.currency),
         quantity=1,
     )

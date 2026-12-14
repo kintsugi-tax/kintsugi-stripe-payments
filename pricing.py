@@ -9,8 +9,9 @@ from stripe.params import (
 )
 
 from fees import processing_fee_cents
+from money import minor_unit_step, to_minor_units
 from schemas import Address, LineItem, ResolvedPaymentRequest
-from tax import build_payment_intent_metadata, dollars_to_cents
+from tax import build_payment_intent_metadata
 
 
 @dataclass(frozen=True)
@@ -45,10 +46,16 @@ def compute_charge_totals(
     body: ResolvedPaymentRequest,
     estimate: models.TransactionEstimateResponse,
 ) -> ChargeTotals:
-    subtotal_cents = sum(dollars_to_cents(item.amount) for item in body.line_items)
-    tax_cents = dollars_to_cents(estimate.total_tax_amount_calculated or "0")
+    subtotal_cents = sum(
+        to_minor_units(item.amount, body.currency) for item in body.line_items
+    )
+    tax_cents = to_minor_units(
+        estimate.total_tax_amount_calculated or "0", body.currency
+    )
     sale_total_cents = subtotal_cents + tax_cents
-    fee_cents = processing_fee_cents(sale_total_cents)
+    fee_cents = processing_fee_cents(
+        sale_total_cents, step=minor_unit_step(body.currency)
+    )
     charge_cents = sale_total_cents + fee_cents
     return ChargeTotals(
         subtotal_cents=subtotal_cents,
@@ -78,22 +85,28 @@ def iter_product_lines(
     body: ResolvedPaymentRequest,
     estimate: models.TransactionEstimateResponse,
 ) -> list[ProductLineContext]:
+    step = minor_unit_step(body.currency)
     lines: list[ProductLineContext] = []
     for request_item, estimate_item in zip(
         body.line_items,
         estimate.transaction_items,
         strict=True,
     ):
-        quantity = max(int(request_item.quantity), 1)
+        line_amount = to_minor_units(request_item.amount, body.currency)
+        # Stripe requires integer quantities and unit prices. Use one bundled
+        # line if division would change what the customer pays.
+        quantity = int(request_item.quantity)
+        if quantity != request_item.quantity or line_amount % (quantity * step):
+            quantity = 1
         lines.append(
             ProductLineContext(
                 request_item=request_item,
                 estimate_item=estimate_item,
                 quantity=quantity,
-                unit_cost_cents=dollars_to_cents(
-                    request_item.amount / request_item.quantity
+                unit_cost_cents=line_amount // quantity,
+                line_tax_cents=to_minor_units(
+                    estimate_item.tax_amount or "0", body.currency
                 ),
-                line_tax_cents=dollars_to_cents(estimate_item.tax_amount or "0"),
                 product_name=(
                     request_item.product_name
                     or request_item.description
