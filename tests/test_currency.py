@@ -129,6 +129,47 @@ def test_stripe_charge_precision(code: str, minor: int) -> None:
     assert from_minor_units(minor, code) == 5
 
 
+def test_three_decimal_rounds_to_multiples_of_ten() -> None:
+    assert to_minor_units(5.124, "KWD") == 5120
+    assert to_minor_units(5.125, "KWD") == 5130
+    assert from_minor_units(5120, "KWD") == 5.12
+
+
+def test_three_decimal_fee_and_unit_price_stay_multiples_of_ten(
+    payment_request: ResolvedPaymentRequest,
+    estimate: models.TransactionEstimateResponse,
+) -> None:
+    payment_request.currency = "kwd"
+    payment_request.line_items[0].amount = 5.01
+    payment_request.line_items[0].quantity = 2
+    estimate = estimate.model_copy(
+        update={
+            "currency": "KWD",
+            "total_tax_amount_calculated": "0.305",
+            "taxable_amount": "5.010",
+        }
+    )
+    estimate.transaction_items[0] = estimate.transaction_items[0].model_copy(
+        update={"amount": "5.010", "tax_amount": "0.305", "taxable_amount": "5.010"}
+    )
+    intent, totals = build_payment_intent_params(payment_request, "est_1", estimate)
+    checkout, _ = build_checkout_session_params(
+        payment_request,
+        "est_1",
+        estimate,
+        success_url="https://shop.test/ok",
+        cancel_url="https://shop.test/cancel",
+    )
+    assert totals.subtotal_cents == 5010
+    assert totals.tax_cents == 310
+    assert totals.fee_cents % 10 == 0
+    assert intent["amount"] % 10 == 0
+    product = checkout["line_items"][0]
+    assert product["quantity"] == 1
+    assert product["price_data"]["unit_amount"] == 5010
+    assert all(i["price_data"]["unit_amount"] % 10 == 0 for i in checkout["line_items"])
+
+
 @pytest.mark.parametrize("quantity", [0.5, 1.5, 3])
 def test_checkout_keeps_the_line_subtotal_when_unit_price_is_inexact(
     payment_request: ResolvedPaymentRequest,

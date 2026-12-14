@@ -39,9 +39,15 @@ def _scale(currency: str) -> int:
     return 100
 
 
+def minor_unit_step(currency: str) -> int:
+    return 10 if currency.upper() in _THREE_DECIMAL else 1
+
+
 def to_minor_units(amount: str | float, currency: str) -> int:
     scaled = Decimal(str(amount)) * _scale(currency)
-    return int(scaled.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+    # Stripe requires three-decimal charge amounts to end in 0.
+    quantum = Decimal("1E1") if currency.upper() in _THREE_DECIMAL else Decimal("1")
+    return int(scaled.quantize(quantum, rounding=ROUND_HALF_UP))
 
 
 def from_minor_units(amount: int, currency: str) -> float:
