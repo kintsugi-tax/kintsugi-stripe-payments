@@ -136,7 +136,11 @@ def build_transaction_items_from_metadata(
         items: list[dict] = []
         for index, estimate_item in enumerate(estimate_items):
             amount = float(estimate_item.get("amount", 0))
-            tax_cents = dollars_to_cents(estimate_item.get("tax_amount", "0"))
+            # An untaxed line has no "t" in the stored estimate, so the expanded
+            # tax is None, not missing. Record it as 0 tax, and leave the
+            # imported tax unset (see apply_estimate_item_fields). Zero is the
+            # fallback because checkout charged no tax on that line (see pricing.py).
+            tax_cents = dollars_to_cents(estimate_item.get("tax_amount") or "0")
             items.append(
                 build_transaction_item(
                     payment_intent,
