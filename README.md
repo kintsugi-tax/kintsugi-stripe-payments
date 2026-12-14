@@ -170,7 +170,7 @@ Payment UI lives on your site. You control the full experience.
 
 **Stripe specifics:**
 
-- Set `amount` on the PaymentIntent to the final charge in cents.
+- Set `amount` on the PaymentIntent to the final charge in Stripe minor units.
 - Attach per-line tax via `amount_details.line_items[].tax` (Level 3 / reporting).
 - Store estimate data in PaymentIntent **metadata** (see [Metadata contract](#metadata-contract)).
 - Webhook payloads omit `amount_details` — re-fetch the PaymentIntent with `expand=["amount_details.line_items"]` before syncing.
@@ -203,7 +203,11 @@ Stripe hosts the payment page. Less frontend work.
 
 Both patterns require the **ship-to address before Phase 1**. Do not create the payment first and calculate tax afterward.
 
+Amounts in Stripe requests, response totals, and payment metadata use [Stripe charge minor units](https://docs.stripe.com/currencies#zero-decimal). For example, 5,000 JPY is sent as `5000` and 50 USD as `5000`. The default product requires a matching price currency. If a quantity cannot be represented exactly at an integer unit price, Stripe receives one bundled line and the estimate retains the original quantity.
+
 ### Optional: processing fee pass-through
+
+Set `STRIPE_PROCESSING_FEE_FIXED_CENTS` in charge minor units for the configured currency. The example uses a single fee schedule. Disable pass-through if your currencies need different schedules.
 
 Stripe charges its fee on the **full charge including tax**. If you want to net the full sale total after fees, gross up the charge:
 
@@ -259,12 +263,12 @@ Store at payment creation time:
 | Key | Content |
 |-----|---------|
 | `kintsugi_external_id` | Estimate ID (`est_…`) |
-| `subtotal` | Subtotal in cents |
-| `tax_amount` | Tax in cents |
-| `total_amount` | Sale total in cents (subtotal + tax, **excluding** processing fee) |
+| `subtotal` | Subtotal in Stripe minor units |
+| `tax_amount` | Tax in Stripe minor units |
+| `total_amount` | Sale total in Stripe minor units (subtotal + tax, **excluding** processing fee) |
 | `tax_rate` | Estimate-level rate |
 | `taxable_amount` | Taxable base from estimate |
-| `processing_fee` | Processing fee in cents, if any |
+| `processing_fee` | Processing fee in Stripe minor units, if any |
 | `estimate_items` | Compact JSON array of per-line tax/product data |
 | `checkout_flow` | `embedded` or `hosted` (optional, for debugging) |
 

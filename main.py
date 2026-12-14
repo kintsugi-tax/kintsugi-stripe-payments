@@ -133,7 +133,7 @@ async def resolve_payment_request(
     if body.line_items:
         return ResolvedPaymentRequest(**request_fields, line_items=body.line_items)
 
-    line_item = await get_subscription_line_item(client)
+    line_item = await get_subscription_line_item(client, body.currency)
     log.info(
         "payment.default_product_used",
         product_id=line_item.external_product_id,
