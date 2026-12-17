@@ -8,7 +8,11 @@ from stripe import StripeClient
 from config import settings
 from logger import get_logger
 from money import from_minor_units, to_minor_units
-from tax import parse_estimate_items_metadata, parse_estimate_summary_metadata
+from tax import (
+    parse_estimate_destination_metadata,
+    parse_estimate_items_metadata,
+    parse_estimate_summary_metadata,
+)
 
 log = get_logger(__name__)
 
@@ -96,11 +100,26 @@ def build_transaction_item(
     )
 
 
-def build_addresses(payment_intent) -> list[dict]:
+def build_addresses(payment_intent, metadata: dict[str, Any]) -> list[dict]:
     shipping = stripe_value(payment_intent, "shipping")
     address = stripe_value(shipping, "address")
     if not address:
-        return []
+        # An explicit Stripe shipping address wins. Without one, fall back to
+        # the destination the tax estimate used.
+        destination = parse_estimate_destination_metadata(metadata)
+        if not destination:
+            return []
+        return [
+            {
+                "type": models.AddressType.SHIP_TO,
+                "street_1": destination.street_1,
+                "street_2": destination.street_2,
+                "city": destination.city,
+                "state": destination.state,
+                "postal_code": destination.postal_code,
+                "country": destination.country,
+            }
+        ]
 
     return [
         {
@@ -313,7 +332,7 @@ async def sync_transaction_from_payment_intent(
             organization_id=settings.kintsugi_organization_id,
             external_id=payment_intent.id,
             date_=transaction_date,
-            addresses=build_addresses(payment_intent),
+            addresses=build_addresses(payment_intent, metadata),
             transaction_items=build_transaction_items(
                 payment_intent, metadata, transaction_date
             ),

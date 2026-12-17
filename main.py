@@ -101,7 +101,9 @@ def build_payment_intent_params(
     estimate: models.TransactionEstimateResponse,
 ) -> PaymentParams[PaymentIntentCreateParams]:
     totals = compute_charge_totals(body, estimate)
-    metadata = build_kintsugi_metadata(external_id, estimate, totals)
+    metadata = build_kintsugi_metadata(
+        external_id, estimate, body.shipping_address, totals
+    )
     metadata["checkout_flow"] = "embedded"
 
     params: PaymentIntentCreateParams = {
