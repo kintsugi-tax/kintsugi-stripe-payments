@@ -135,3 +135,10 @@ def test_explicit_stripe_shipping_overrides_the_estimate_destination(
 
 def test_no_destination_anywhere_gives_no_address() -> None:
     assert build_addresses(_payment_intent(None), {}) == []
+
+
+def test_malformed_estimate_destination_metadata_gives_no_address() -> None:
+    assert (
+        build_addresses(_payment_intent(None), {"estimate_destination": "not json"})
+        == []
+    )
