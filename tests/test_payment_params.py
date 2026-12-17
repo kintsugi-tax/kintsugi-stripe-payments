@@ -174,6 +174,24 @@ def test_checkout_session_params_are_built_from_estimate(
     ] == [("Widget", 7500), ("Sales Tax", 450), ("Processing Fee", 269)]
 
 
+def test_checkout_session_payment_intent_keeps_the_estimate_destination(
+    payment_request: ResolvedPaymentRequest,
+    estimate: models.TransactionEstimateResponse,
+) -> None:
+    params, _ = build_checkout_session_params(
+        payment_request,
+        "est_1",
+        estimate,
+        success_url="https://app.test/ok",
+        cancel_url="https://app.test/no",
+    )
+
+    assert params["payment_intent_data"]["metadata"]["estimate_destination"] == (
+        '{"street_1":"123 Main St","street_2":"Apt 4","city":"Highgrove",'
+        '"state":"KY","postal_code":"40013","country":"US"}'
+    )
+
+
 @mark.parametrize("line_items", [[], None], ids=["empty", "missing"])
 def test_resolved_request_requires_line_items(
     line_items: list[object] | None,
