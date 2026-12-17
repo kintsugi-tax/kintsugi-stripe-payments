@@ -69,11 +69,13 @@ def compute_charge_totals(
 def build_kintsugi_metadata(
     external_id: str,
     estimate: models.TransactionEstimateResponse,
+    destination: Address,
     totals: ChargeTotals,
 ) -> dict[str, str]:
     return build_payment_intent_metadata(
         external_id,
         estimate,
+        destination,
         totals.subtotal_cents,
         totals.tax_cents,
         totals.sale_total_cents,

@@ -12,6 +12,7 @@ log = get_logger(__name__)
 
 STRIPE_METADATA_VALUE_LIMIT = 500
 ESTIMATE_ITEMS_METADATA_KEY = "estimate_items"
+ESTIMATE_DESTINATION_METADATA_KEY = "estimate_destination"
 
 
 def parse_optional_float(value: Any) -> float | None:
@@ -175,9 +176,21 @@ def parse_estimate_response(
     return response.items[0]
 
 
+def parse_estimate_destination_metadata(metadata: dict[str, Any]) -> Address | None:
+    raw = decode_stripe_metadata_chunks(metadata, ESTIMATE_DESTINATION_METADATA_KEY)
+    if not raw:
+        return None
+    try:
+        return Address.model_validate_json(raw)
+    except ValueError:
+        log.warning("metadata.invalid_estimate_destination")
+        return None
+
+
 def build_payment_intent_metadata(
     external_id: str,
     estimate: models.TransactionEstimateResponse,
+    destination: Address,
     subtotal_cents: int,
     tax_cents: int,
     sale_total_cents: int,
@@ -199,6 +212,14 @@ def build_payment_intent_metadata(
     }
     metadata.update(
         encode_stripe_metadata_chunks(ESTIMATE_ITEMS_METADATA_KEY, items_json)
+    )
+    # Stripe drops shipping without a name and street, but the tax estimate
+    # used this destination. The paid sale must record the same one.
+    metadata.update(
+        encode_stripe_metadata_chunks(
+            ESTIMATE_DESTINATION_METADATA_KEY,
+            destination.model_dump_json(exclude_none=True),
+        )
     )
     return metadata
 
